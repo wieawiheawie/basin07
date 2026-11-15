@@ -23,7 +23,7 @@ export interface Grass {
   rebuildRegion(rect: { x0: number; x1: number; z0: number; z1: number }, heightAt: (x: number, z: number) => number, deltaAt: (x: number, z: number) => number): void;
 }
 
-const CHUNKS = 10;
+const CHUNKS = 11;
 /** Beyond this distance a blade is under a pixel wide, so it is drawn as a single triangle. */
 const LITE_DISTANCE = 36;
 /** Density (share of the full budget) that blades keep their natural width at. Thinner areas get slightly wider blades. */

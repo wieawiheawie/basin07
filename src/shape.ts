@@ -1,9 +1,8 @@
 /** The island's irregular outline, shared by the ground, grass, wall and underside so they all agree. */
 
 /** Half-size of the square grid the ground is built on. The island always fits inside it. */
-export const GRID_HALF = 20;
-/** Height of the turf where the ground meets the edge. */
-export const EDGE_HEIGHT = 0.32;
+export const GRID_HALF = 22;
+import { valueNoise } from "./noise";
 
 const TAU = Math.PI * 2;
 
@@ -13,17 +12,34 @@ function bump(theta: number, centre: number, width: number): number {
   return Math.exp(-((d / width) ** 2));
 }
 
+/** Noise that wraps around the circle, so the outline closes up without a seam. */
+function around(theta: number, scale: number, seed: number): number {
+  return valueNoise(Math.cos(theta) * scale + seed, Math.sin(theta) * scale + seed * 0.73);
+}
+
 /** Distance from the island's centre to its edge in direction `theta`. */
 export function outlineRadius(theta: number): number {
-  const wobble = 1 + 0.07 * Math.sin(2 * theta + 0.6) + 0.05 * Math.sin(3 * theta + 2) + 0.03 * Math.sin(5 * theta + 0.3);
-  let r = 15.6 * wobble;
-  r += 3.8 * bump(theta, 0.9, 0.42); // a longer ridge
-  r += 2.2 * bump(theta, 3.95, 0.3); // a smaller protrusion
-  r -= 2.3 * bump(theta, 2.35, 0.36); // shallow coves
-  r -= 1.8 * bump(theta, 5.3, 0.3);
+  let r = 16.2;
+  // Broad changes in width first, then finer unevenness along the coast.
+  r += (around(theta, 0.8, 3) - 0.5) * 9;
+  r += (around(theta, 1.8, 11) - 0.5) * 4.5;
+  r += (around(theta, 4.2, 5) - 0.5) * 1.8;
+  // A long ridge, a rounded shoulder and a small headland, each a different size...
+  r += 6.0 * bump(theta, 5.95, 0.26);
+  r += 3.4 * bump(theta, 2.55, 0.4);
+  r += 2.6 * bump(theta, 4.3, 0.2);
+  // ...and three coves of different depths between them.
+  r -= 3.0 * bump(theta, 1.45, 0.3);
+  r -= 3.6 * bump(theta, 3.55, 0.22);
+  r -= 2.8 * bump(theta, 5.2, 0.26);
   // Always stay inside the ground grid.
   const reach = Math.max(Math.abs(Math.cos(theta)), Math.abs(Math.sin(theta)));
-  return Math.min(r, (GRID_HALF - 1.1) / reach);
+  return Math.max(8.5, Math.min(r, (GRID_HALF - 1.1) / reach));
+}
+
+/** Height of the turf where the ground meets the edge; it varies a little so the shore is uneven. */
+export function edgeHeight(theta: number): number {
+  return 0.22 + 0.3 * around(theta, 2.3, 17);
 }
 
 /** True if (x, z) is on the island, `margin` metres in from the edge. */

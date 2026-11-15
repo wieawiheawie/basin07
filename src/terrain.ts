@@ -1,32 +1,13 @@
 import * as THREE from "three";
-import { edgeDistance, EDGE_HEIGHT, GRID_HALF, insideIsland, snapToIsland } from "./shape";
+import { valueNoise } from "./noise";
+import { edgeDistance, edgeHeight, GRID_HALF, insideIsland, snapToIsland } from "./shape";
+
+export { valueNoise };
 
 /** Half-width of the square grid the ground is built on; the island outline (shape.ts) sits inside it. */
 export const HALF = GRID_HALF;
 const MESH_HALF = HALF + 0.12;
-const SEGMENTS = 240;
-
-function hash(ix: number, iz: number): number {
-  let h = (Math.imul(ix, 374761393) + Math.imul(iz, 668265263)) | 0;
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
-
-export function valueNoise(x: number, z: number): number {
-  const ix = Math.floor(x);
-  const iz = Math.floor(z);
-  const fx = x - ix;
-  const fz = z - iz;
-  const sx = fx * fx * (3 - 2 * fx);
-  const sz = fz * fz * (3 - 2 * fz);
-  const a = hash(ix, iz);
-  const b = hash(ix + 1, iz);
-  const c = hash(ix, iz + 1);
-  const d = hash(ix + 1, iz + 1);
-  const top = a + (b - a) * sx;
-  const bottom = c + (d - c) * sx;
-  return top + (bottom - top) * sz;
-}
+const SEGMENTS = 264;
 
 function fbm(x: number, z: number, octaves: number): number {
   let sum = 0;
@@ -49,7 +30,7 @@ export function groundHeight(x: number, z: number): number {
   // Soft floor so hollows flatten out instead of hitting the tabletop.
   const h = raw < 0.3 ? 0.1 + 0.2 * THREE.MathUtils.smoothstep(raw, -0.5, 0.3) : raw;
   // The turf settles to a low shore level toward the edge of the island.
-  return THREE.MathUtils.lerp(EDGE_HEIGHT, Math.min(h, 1.2), THREE.MathUtils.smoothstep(edgeDistance(x, z), 0, 3.2));
+  return THREE.MathUtils.lerp(edgeHeight(Math.atan2(z, x)), Math.min(h, 1.2), THREE.MathUtils.smoothstep(edgeDistance(x, z), 0, 3.2));
 }
 
 /** 0 on dry high ground, 1 in damp hollows. Drives grass density, height and colour. */
