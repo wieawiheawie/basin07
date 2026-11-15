@@ -30,7 +30,7 @@ async function start(): Promise<void> {
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 800);
-  camera.position.set(0, 27, 33);
+  camera.position.set(0, 32, 40);
   const rig = createCameraRig(camera, canvas, HALF - 1);
 
   const sun = new THREE.DirectionalLight("#fff0d6", 3.4);
@@ -215,6 +215,8 @@ async function start(): Promise<void> {
     const dt = clock.getDelta();
     physics.step(dt);
     syncProps(props);
+    // A crate that somehow leaves the island goes back to where it started.
+    for (const prop of props) if (prop.body.position.y < -4) physics.respawn(prop.body);
 
     let moved = shadowFrames > 0 || (dig?.update(dt) ?? false);
     props.forEach((prop, i) => {

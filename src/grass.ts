@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { insideIsland } from "./shape";
 import { HALF, groundHeight, lushnessFromHeight, valueNoise } from "./terrain";
 
 /** An object the grass reacts to: an oriented box whose half-size is 0.5 in the object's local space (scale it to resize). */
@@ -22,7 +23,7 @@ export interface Grass {
   rebuildRegion(rect: { x0: number; x1: number; z0: number; z1: number }, heightAt: (x: number, z: number) => number, deltaAt: (x: number, z: number) => number): void;
 }
 
-const CHUNKS = 8;
+const CHUNKS = 10;
 /** Beyond this distance a blade is under a pixel wide, so it is drawn as a single triangle. */
 const LITE_DISTANCE = 36;
 /** Density (share of the full budget) that blades keep their natural width at. Thinner areas get slightly wider blades. */
@@ -71,7 +72,8 @@ export async function createGrass(
   sunDir: THREE.Vector3,
   onProgress?: (done: number, total: number) => void
 ): Promise<Grass> {
-  const perChunk = Math.floor(max / (CHUNKS * CHUNKS));
+  // Every 4x4 chunk of ground holds this many blades at full coverage; chunks cut by the island edge hold proportionally fewer.
+  const perFullChunk = Math.floor(max / 64);
   const material = new THREE.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.9,
@@ -242,12 +244,17 @@ export async function createGrass(
   };
   const byte = (v: number): number => Math.max(0, Math.min(255, Math.round(v * 255)));
 
-  interface Chunk { roots: Float32Array; shapes: Uint8Array; baseShapes: Uint8Array; minX: number; maxX: number; minZ: number; maxZ: number; mesh: THREE.Mesh; geometry: THREE.InstancedBufferGeometry; lite: THREE.InstancedBufferGeometry; centre: THREE.Vector3; lod: number }
+  interface Chunk { count: number; roots: Float32Array; shapes: Uint8Array; baseShapes: Uint8Array; minX: number; maxX: number; minZ: number; maxZ: number; mesh: THREE.Mesh; geometry: THREE.InstancedBufferGeometry; lite: THREE.InstancedBufferGeometry; centre: THREE.Vector3; lod: number }
   const chunks: Chunk[] = [];
   for (let cx = 0; cx < CHUNKS; cx += 1) {
     for (let cz = 0; cz < CHUNKS; cz += 1) {
       const x0 = -HALF + cx * chunkSize;
       const z0 = -HALF + cz * chunkSize;
+      // Estimate how much of this chunk is island; skip chunks that are entirely sky.
+      let covered = 0;
+      for (let sx = 0; sx < 8; sx += 1) for (let sz = 0; sz < 8; sz += 1) if (insideIsland(x0 + ((sx + 0.5) / 8) * chunkSize, z0 + ((sz + 0.5) / 8) * chunkSize, 0.1)) covered += 1;
+      if (covered === 0) continue;
+      const perChunk = Math.max(64, Math.round((perFullChunk * covered) / 64));
       const roots = new Float32Array(perChunk * 3);
       const shapes = new Uint8Array(perChunk * 4);
       const tints = new Uint8Array(perChunk * 4);
@@ -255,6 +262,7 @@ export async function createGrass(
       while (placed < perChunk) {
         const x = Math.min(HALF - 0.06, Math.max(-HALF + 0.06, x0 + random() * chunkSize));
         const z = Math.min(HALF - 0.06, Math.max(-HALF + 0.06, z0 + random() * chunkSize));
+        if (!insideIsland(x, z, 0.12)) continue;
         const h = groundHeight(x, z);
         const damp = lushnessFromHeight(h);
         // Denser grass in hollows, sparser on dry hilltops.
@@ -305,13 +313,13 @@ export async function createGrass(
       // Grass takes its shadow from the analytic box shadow above, not from the shadow map (saves a lot of pixel work).
       mesh.receiveShadow = false;
       mesh.castShadow = false;
-      const chunk: Chunk = { roots, shapes, baseShapes: shapes.slice(), minX: x0, maxX: x0 + chunkSize, minZ: z0, maxZ: z0 + chunkSize, mesh, geometry, lite, centre, lod: 1 };
+      const chunk: Chunk = { count: perChunk, roots, shapes, baseShapes: shapes.slice(), minX: x0, maxX: x0 + chunkSize, minZ: z0, maxZ: z0 + chunkSize, mesh, geometry, lite, centre, lod: 1 };
       mesh.onBeforeRender = () => {
         uniforms.uLod.value = chunk.lod;
       };
       group.add(mesh);
       chunks.push(chunk);
-      onProgress?.(chunks.length, CHUNKS * CHUNKS);
+      onProgress?.(cx * CHUNKS + cz + 1, CHUNKS * CHUNKS);
       // Yield so the page stays responsive and the loading text can update.
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
     }
@@ -332,7 +340,7 @@ export async function createGrass(
         if (chunk.maxX < rect.x0 || chunk.minX > rect.x1 || chunk.maxZ < rect.z0 || chunk.minZ > rect.z1) continue;
         const { roots, shapes } = chunk;
         let changed = false;
-        for (let i = 0; i < perChunk; i += 1) {
+        for (let i = 0; i < chunk.count; i += 1) {
           const x = roots[i * 3]!;
           const z = roots[i * 3 + 2]!;
           if (x < rect.x0 || x > rect.x1 || z < rect.z0 || z > rect.z1) continue;
@@ -369,7 +377,7 @@ export async function createGrass(
         const distance = chunk.centre.distanceTo(cameraPosition);
         const frac = THREE.MathUtils.clamp(1 - (distance - 18) / 60, 0.3, 1);
         const density = quality * frac;
-        const n = Math.floor(perChunk * density);
+        const n = Math.floor(chunk.count * density);
         const useLite = distance > LITE_DISTANCE;
         const active = useLite ? chunk.lite : chunk.geometry;
         if (chunk.mesh.geometry !== active) chunk.mesh.geometry = active;

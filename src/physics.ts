@@ -71,7 +71,10 @@ export async function createPhysics(
   let ground = makeGround();
   for (const box of boxes) {
     world.createCollider(
-      RAPIER.ColliderDesc.cuboid(box.hx, box.hy, box.hz).setTranslation(box.x, box.y, box.z).setFriction(0.7)
+      RAPIER.ColliderDesc.cuboid(box.hx, box.hy, box.hz)
+        .setTranslation(box.x, box.y, box.z)
+        .setRotation({ x: 0, y: Math.sin((box.ry ?? 0) / 2), z: 0, w: Math.cos((box.ry ?? 0) / 2) })
+        .setFriction(0.7)
     );
   }
 

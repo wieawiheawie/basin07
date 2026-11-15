@@ -1,9 +1,10 @@
 import * as THREE from "three";
+import { edgeDistance, EDGE_HEIGHT, GRID_HALF, insideIsland, snapToIsland } from "./shape";
 
-/** Half-width of the playable ground. The mesh runs slightly past it so its edge hides under the rim. */
-export const HALF = 16;
+/** Half-width of the square grid the ground is built on; the island outline (shape.ts) sits inside it. */
+export const HALF = GRID_HALF;
 const MESH_HALF = HALF + 0.12;
-const SEGMENTS = 200;
+const SEGMENTS = 240;
 
 function hash(ix: number, iz: number): number {
   let h = (Math.imul(ix, 374761393) + Math.imul(iz, 668265263)) | 0;
@@ -47,7 +48,8 @@ export function groundHeight(x: number, z: number): number {
   const raw = 0.42 + hills + rolling + detail;
   // Soft floor so hollows flatten out instead of hitting the tabletop.
   const h = raw < 0.3 ? 0.1 + 0.2 * THREE.MathUtils.smoothstep(raw, -0.5, 0.3) : raw;
-  return Math.min(h, 1.2);
+  // The turf settles to a low shore level toward the edge of the island.
+  return THREE.MathUtils.lerp(EDGE_HEIGHT, Math.min(h, 1.2), THREE.MathUtils.smoothstep(edgeDistance(x, z), 0, 3.2));
 }
 
 /** 0 on dry high ground, 1 in damp hollows. Drives grass density, height and colour. */
@@ -100,6 +102,8 @@ export function createTerrain(): Terrain {
   const positions = new Float32Array(side * side * 3);
   const colours = new Float32Array(side * side * 3);
   const heights = new Float32Array(side * side);
+  /** 1 where a grid point is on the island (indexed like `heights`). */
+  const inside = new Uint8Array(side * side);
   const soil = new THREE.Color("#4a3a26");
   const moss = new THREE.Color("#34562a");
   const dry = new THREE.Color("#5c5a34");
@@ -111,10 +115,13 @@ export function createTerrain(): Terrain {
       const z = -MESH_HALF + (iz / SEGMENTS) * MESH_HALF * 2;
       const h = groundHeight(x, z);
       const i = iz * side + ix;
-      positions[i * 3] = x;
+      // Vertices beyond the outline are pulled onto the edge, so the mesh follows the island's shape.
+      const [px, pz] = snapToIsland(x, z);
+      positions[i * 3] = px;
       positions[i * 3 + 1] = h;
-      positions[i * 3 + 2] = z;
+      positions[i * 3 + 2] = pz;
       heights[ix * side + iz] = h;
+      inside[ix * side + iz] = insideIsland(x, z) ? 1 : 0;
 
       const patch = valueNoise(x * 0.9 + 3, z * 0.9 + 9);
       tint.copy(soil).lerp(moss, THREE.MathUtils.smoothstep(patch, 0.3, 0.6));
@@ -128,18 +135,23 @@ export function createTerrain(): Terrain {
   const base = heights.slice();
   const baseColours = colours.slice();
 
-  const indices = new Uint32Array(SEGMENTS * SEGMENTS * 6);
-  let n = 0;
+  const triangles: number[] = [];
   for (let iz = 0; iz < SEGMENTS; iz += 1) {
     for (let ix = 0; ix < SEGMENTS; ix += 1) {
       const a = iz * side + ix;
       const b = a + 1;
       const c = a + side;
       const d = c + 1;
-      indices[n++] = a; indices[n++] = c; indices[n++] = b;
-      indices[n++] = b; indices[n++] = c; indices[n++] = d;
+      const on = (v: number): number => inside[(v % side) * side + Math.floor(v / side)]!;
+      // Drop triangles beyond the edge, and slivers the edge-snapping would flip upside down.
+      const faceUp = (p: number, q: number, r: number): boolean =>
+        (positions[q * 3 + 2]! - positions[p * 3 + 2]!) * (positions[r * 3]! - positions[p * 3]!) -
+          (positions[q * 3]! - positions[p * 3]!) * (positions[r * 3 + 2]! - positions[p * 3 + 2]!) > 1e-9;
+      if (on(a) + on(b) + on(c) > 0 && faceUp(a, c, b)) triangles.push(a, c, b);
+      if (on(b) + on(c) + on(d) > 0 && faceUp(b, c, d)) triangles.push(b, c, d);
     }
   }
+  const indices = Uint32Array.from(triangles);
 
   const geometry = new THREE.BufferGeometry();
   const positionAttribute = new THREE.BufferAttribute(positions, 3);
@@ -233,6 +245,7 @@ export function createTerrain(): Terrain {
   function relax(ix0: number, ix1: number, iz0: number, iz1: number): void {
     const limit = cell * MAX_SLOPE;
     const share = (a: number, b: number): boolean => {
+      if (!inside[a] || !inside[b]) return false;
       const diff = heights[a]! - heights[b]!;
       const excess = Math.abs(diff) - limit;
       if (excess <= 0) return false;
@@ -282,6 +295,7 @@ export function createTerrain(): Terrain {
         const d = Math.hypot(wx - x, wz - z) / (radius * wobble);
         if (d >= 1.8) continue;
         const hi = ix * side + iz;
+        if (!inside[hi]) continue;
         const pit = (1 - sstep(d, 0, 1)) ** 1.25;
         if (kind === "fill") {
           heights[hi] = THREE.MathUtils.clamp(heights[hi]! + amount * pit, BEDROCK, CEILING);
@@ -305,6 +319,7 @@ export function createTerrain(): Terrain {
           const d = Math.hypot(wx - x, wz - z) / (radius * (1 + (valueNoise(wx * 1.9 + 11, wz * 1.9 + 5) - 0.5) * 0.34));
           if (d < 1 || d >= 1.8) continue;
           const hi = ix * side + iz;
+          if (!inside[hi]) continue;
           heights[hi] = Math.min(CEILING, heights[hi]! + share * Math.exp(-(((d - 1.2) / 0.25) ** 2)));
         }
       }
