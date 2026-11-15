@@ -54,6 +54,8 @@ async function start(): Promise<void> {
 
   const table = createTable();
   const terrain = createTerrain();
+  // Draw the ground after the grass: pixels hidden behind blades are then skipped instead of lit and shadowed for nothing.
+  terrain.mesh.renderOrder = 5;
   scene.add(table.group, terrain.mesh);
 
   const grass = await createGrass(MAX_BLADES, sunDir, (done, total) => {

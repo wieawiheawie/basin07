@@ -154,7 +154,7 @@ export async function createPhysics(
 
   return {
     step(dt: number): void {
-      accumulator += Math.min(dt, 0.05);
+      accumulator += Math.min(dt, 0.034);
       while (accumulator >= STEP) {
         for (const r of records) {
           r.prevPos.copy(r.curPos);

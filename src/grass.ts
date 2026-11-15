@@ -220,6 +220,8 @@ export async function createGrass(
         varying float vShade;
         varying float vTip;
         varying vec3 vRay;`)
+      // Grass is rough and matte, so skip the costly environment reflection lookup and keep only the ambient (diffuse) part.
+      .replace("#include <lights_fragment_maps>", THREE.ShaderChunk.lights_fragment_maps.split("#if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )")[0]!)
       .replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\n        normal = normalize(vNormal);")
       .replace("#include <opaque_fragment>", `
         // Subtle backlight: blades pick up a little warm light when the sun is behind them.
